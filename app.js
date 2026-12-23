@@ -7,11 +7,16 @@
   var MAX_RESULTS = 20001; // number of distinct totals we will plot
 
   // ---------- State ----------
-  var series = []; // { slot, text, dist: {min, probs[]} | null, el }
+  var series = []; // { slot, text, color, visible, dist: {min, probs[]} | null, el }
   var mode = "line";
   var hoverX = null;
+  var draggedSeries = null;
+  var editingSeries = null;
 
   var rowsEl = document.getElementById("rows");
+  var colorDialog = document.getElementById("colorDialog");
+  var colorDialogInput = document.getElementById("colorDialogInput");
+  var colorPalette = document.getElementById("colorPalette");
   var canvas = document.getElementById("chart");
   var ctx = canvas.getContext("2d");
   var tooltip = document.getElementById("tooltip");
@@ -19,6 +24,36 @@
   var wrap = document.getElementById("chartWrap");
 
   // ---------- Colours ----------
+  var presetColours = [
+    { name: "Blue", value: "#2563eb" },
+    { name: "Red", value: "#dc2626" },
+    { name: "Green", value: "#16a34a" },
+    { name: "Purple", value: "#9333ea" },
+    { name: "Orange", value: "#ea580c" },
+    { name: "Teal", value: "#0891b2" },
+    { name: "Gold", value: "#a16207" },
+    { name: "Pink", value: "#db2777" }
+  ];
+  presetColours.forEach(function (colour) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "palette-color";
+    button.dataset.color = colour.value;
+    button.style.setProperty("--swatch", colour.value);
+    button.setAttribute("aria-label", "Choose " + colour.name);
+    button.setAttribute("title", colour.name);
+    button.setAttribute("aria-pressed", "false");
+    button.addEventListener("click", function () {
+      if (!editingSeries) return;
+      setSeriesColour(editingSeries, colour.value);
+      colorDialog.close();
+    });
+    colorPalette.appendChild(button);
+  });
+  colorDialogInput.addEventListener("input", function (e) {
+    if (editingSeries) setSeriesColour(editingSeries, e.target.value);
+  });
+  colorDialog.addEventListener("close", function () { editingSeries = null; });
   // Golden-angle hue spacing gives well-separated colours for any count.
   function hueFor(slot) { return (215 + slot * 137.508) % 360; }
   function colourFor(slot, alpha) {
@@ -30,6 +65,26 @@
     var s = dark ? 80 : 75;
     return alpha == null ? "hsl(" + h + "," + s + "%," + l + "%)"
                          : "hsla(" + h + "," + s + "%," + l + "%," + alpha + ")";
+  }
+  function defaultColourHex(slot) {
+    var dark = document.documentElement.dataset.theme === "dark";
+    var h = hueFor(slot) / 60;
+    var yellowish = hueFor(slot) > 40 && hueFor(slot) < 170;
+    var s = dark ? 0.8 : 0.75, l = dark ? 0.62 : (yellowish ? 0.38 : 0.48);
+    var c = (1 - Math.abs(2 * l - 1)) * s;
+    var x = c * (1 - Math.abs(h % 2 - 1));
+    var m = l - c / 2;
+    var rgb = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] :
+              h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x];
+    return "#" + rgb.map(function (v) {
+      return ("0" + Math.round((v + m) * 255).toString(16)).slice(-2);
+    }).join("");
+  }
+  function colourForSeries(s, alpha) {
+    if (!s.color) return colourFor(s.slot, alpha);
+    if (alpha == null) return s.color;
+    var value = parseInt(s.color.slice(1), 16);
+    return "rgba(" + (value >> 16) + "," + ((value >> 8) & 255) + "," + (value & 255) + "," + alpha + ")";
   }
   function nextFreeSlot() {
     var used = series.map(function (s) { return s.slot; });
@@ -266,19 +321,68 @@
 
   // ---------- Rows ----------
   function addRow(text, focus) {
-    var s = { slot: nextFreeSlot(), text: text || "", dist: null };
+    var s = { slot: nextFreeSlot(), text: text || "", color: null, visible: true, dist: null };
     var row = document.createElement("div");
     row.className = "row";
     row.innerHTML =
-      '<span class="swatch" aria-hidden="true"></span>' +
+      '<button type="button" class="swatch" aria-label="Choose line colour" title="Choose line colour"></button>' +
       '<input type="text" spellcheck="false" autocomplete="off" placeholder="e.g. 2d6" aria-label="Dice expression">' +
+      '<span class="row-actions">' +
+      '<button type="button" class="icon-btn reorder" draggable="true" title="Drag to reorder; use arrow keys to move" aria-label="Reorder dice set">⠿</button>' +
+      '<button type="button" class="icon-btn visibility" aria-pressed="true">Hide</button>' +
       '<button type="button" class="icon-btn remove" title="Remove" aria-label="Remove">&times;</button>' +
+      '</span>' +
       '<div class="info"></div>';
-    var input = row.querySelector("input");
+    var input = row.querySelector('input[type="text"]');
     input.value = s.text;
     input.addEventListener("input", function () { s.text = input.value; update(s); render(); saveHash(); });
     input.addEventListener("keydown", function (e) {
       if (e.key === "Enter") { e.preventDefault(); addRow(suggestNext(), true); }
+    });
+    row.querySelector(".swatch").addEventListener("click", function () {
+      editingSeries = s;
+      colorDialogInput.value = s.color || defaultColourHex(s.slot);
+      updatePaletteSelection(s.color);
+      colorDialog.showModal();
+    });
+    row.querySelector(".visibility").addEventListener("click", function (e) {
+      s.visible = !s.visible;
+      e.currentTarget.textContent = s.visible ? "Hide" : "Show";
+      e.currentTarget.setAttribute("aria-label", s.visible ? "Hide this dice set" : "Show this dice set");
+      e.currentTarget.setAttribute("aria-pressed", s.visible ? "true" : "false");
+      row.classList.toggle("hidden", !s.visible);
+      render();
+      saveHash();
+    });
+    row.querySelector(".reorder").addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      e.preventDefault();
+      moveRow(s, series.indexOf(s) + (e.key === "ArrowUp" ? -1 : 1));
+    });
+    row.addEventListener("dragover", function (e) {
+      if (!draggedSeries || draggedSeries === s) return;
+      e.preventDefault();
+      row.classList.add("drag-over");
+    });
+    row.addEventListener("dragleave", function () { row.classList.remove("drag-over"); });
+    row.addEventListener("drop", function (e) {
+      if (!draggedSeries || draggedSeries === s) return;
+      e.preventDefault();
+      var index = series.indexOf(s);
+      if (e.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2) index++;
+      if (series.indexOf(draggedSeries) < index) index--;
+      moveRow(draggedSeries, index);
+      row.classList.remove("drag-over");
+    });
+    row.addEventListener("dragend", function () {
+      draggedSeries = null;
+      series.forEach(function (item) { item.el.classList.remove("drag-over"); });
+    });
+    row.addEventListener("dragstart", function (e) {
+      if (!e.target.closest(".reorder")) { e.preventDefault(); return; }
+      draggedSeries = s;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", String(series.indexOf(s)));
     });
     row.querySelector(".remove").addEventListener("click", function () {
       series.splice(series.indexOf(s), 1);
@@ -294,6 +398,18 @@
     updateRemoveButtons();
     if (focus) { input.focus(); input.select(); }
     render(); saveHash();
+  }
+
+  function moveRow(s, index) {
+    var oldIndex = series.indexOf(s);
+    if (oldIndex < 0) return;
+    index = Math.max(0, Math.min(index, series.length - 1));
+    if (oldIndex === index) return;
+    series.splice(oldIndex, 1);
+    series.splice(index, 0, s);
+    series.forEach(function (item) { rowsEl.appendChild(item.el); });
+    render();
+    saveHash();
   }
 
   function updateRemoveButtons() {
@@ -320,7 +436,26 @@
     return "1d20";
   }
 
-  function paintRow(s) { s.el.style.setProperty("--c", colourFor(s.slot)); }
+  function paintRow(s) {
+    s.el.style.setProperty("--c", colourForSeries(s));
+    if (editingSeries === s) {
+      colorDialogInput.value = s.color || defaultColourHex(s.slot);
+      updatePaletteSelection(s.color);
+    }
+  }
+
+  function updatePaletteSelection(color) {
+    colorPalette.querySelectorAll(".palette-color").forEach(function (button) {
+      button.setAttribute("aria-pressed", button.dataset.color === color ? "true" : "false");
+    });
+  }
+
+  function setSeriesColour(s, color) {
+    s.color = color;
+    paintRow(s);
+    render();
+    saveHash();
+  }
 
   function update(s) {
     var info = s.el.querySelector(".info");
@@ -376,7 +511,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
-    var active = series.filter(function (s) { return s.dist; });
+    var active = series.filter(function (s) { return s.visible && s.dist; });
     emptyEl.style.display = active.length ? "none" : "flex";
     if (!active.length) { layout = null; hideTooltip(); return; }
 
@@ -460,7 +595,7 @@
       var bw = groupW / active.length;
       active.forEach(function (s, idx) {
         var d = s.dist;
-        ctx.fillStyle = colourFor(s.slot, active.length > 1 ? 0.85 : 0.9);
+        ctx.fillStyle = colourForSeries(s, active.length > 1 ? 0.85 : 0.9);
         for (var i = 0; i < d.probs.length; i++) {
           var val = d.min + i;
           var x0 = mL + (val - xMin) * slotW + (slotW - groupW) / 2 + idx * bw;
@@ -478,7 +613,7 @@
         for (var i = 0; i < d.probs.length; i++) ctx.lineTo(xPos(d.min + i), yPos(d.probs[i] * 100));
         ctx.lineTo(xPos(d.max), yPos(0));
         ctx.closePath();
-        ctx.fillStyle = colourFor(s.slot, 0.12);
+        ctx.fillStyle = colourForSeries(s, 0.12);
         ctx.fill();
         // line
         ctx.beginPath();
@@ -486,12 +621,12 @@
           var px = xPos(d.min + j), py = yPos(d.probs[j] * 100);
           if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
         }
-        ctx.strokeStyle = colourFor(s.slot);
+        ctx.strokeStyle = colourForSeries(s);
         ctx.lineWidth = 2.25; ctx.lineJoin = "round";
         ctx.stroke();
         // points when there is room
         if (slotW >= 9) {
-          ctx.fillStyle = colourFor(s.slot);
+          ctx.fillStyle = colourForSeries(s);
           var r = Math.min(3.5, slotW / 5);
           for (var k = 0; k < d.probs.length; k++) {
             ctx.beginPath(); ctx.arc(xPos(d.min + k), yPos(d.probs[k] * 100), r, 0, Math.PI * 2); ctx.fill();
@@ -502,7 +637,7 @@
           var hp = d.probs[hoverX - d.min];
           ctx.beginPath(); ctx.arc(xPos(hoverX), yPos(hp * 100), 5, 0, Math.PI * 2);
           ctx.fillStyle = cssVar("--panel"); ctx.fill();
-          ctx.lineWidth = 2.5; ctx.strokeStyle = colourFor(s.slot); ctx.stroke();
+          ctx.lineWidth = 2.5; ctx.strokeStyle = colourForSeries(s); ctx.stroke();
         }
       });
     }
@@ -529,7 +664,7 @@
       if (hoverX < d.min || hoverX > d.max) return;
       any = true;
       var i = hoverX - d.min;
-      html += '<div class="t-row"><span class="dot" style="background:' + colourFor(s.slot) + '"></span>' +
+      html += '<div class="t-row"><span class="dot" style="background:' + colourForSeries(s) + '"></span>' +
               d.label +
               '<span class="t-val">' + fmtPct(d.probs[i]) +
               '<span class="t-sub">(≥ ' + fmtPct(d.atLeast[i]) + ')</span></span></div>';

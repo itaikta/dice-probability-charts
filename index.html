@@ -88,11 +88,26 @@
       <div id="chartWrap">
         <canvas id="chart" aria-label="Dice probability chart" role="img"></canvas>
         <div id="tooltip"></div>
-        <div class="empty" id="empty">Enter a valid dice formula to see its chart</div>
+        <div class="empty" id="empty">Enter a valid dice formula or show a set to see its chart</div>
       </div>
     </section>
   </main>
   <footer>Hover over the chart to see exact probabilities. The URL updates so you can share a comparison.</footer>
+
+  <dialog id="colorDialog" aria-labelledby="colorDialogTitle">
+    <form method="dialog" class="color-dialog-form">
+      <div class="color-dialog-header">
+        <h2 id="colorDialogTitle">Choose line colour</h2>
+        <button class="icon-btn" type="submit" value="close" aria-label="Close colour picker">&times;</button>
+      </div>
+      <label for="colorDialogInput">Custom colour</label>
+      <input id="colorDialogInput" class="color-dialog-input" type="color">
+      <div id="colorPalette" class="dialog-palette" role="group" aria-label="Preset colours"></div>
+      <div class="color-dialog-actions">
+        <button type="submit" value="done">Done</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="app.js"></script>
 </body>

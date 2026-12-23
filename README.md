@@ -12,7 +12,8 @@ Enter expressions such as `2d6`, `3d8`, `d20`, or formulas such as `3d6-1`, `2d8
 - **Line and bar charts:** Switch between a line chart and a grouped bar chart.
 - **Interactive results:** Hover or tap a result to see its exact probability and the probability of rolling that result or higher.
 - **Distribution summaries:** Each input shows the minimum and maximum totals, mean, and standard deviation.
-- **Multiple comparisons:** Add, remove, and compare up to 30 shareable dice sets in one view.
+- **Multiple comparisons:** Add, remove, hide, reorder, and compare up to 30 dice sets. Hidden sets stay in the sidebar and can be shown again.
+- **Series colours:** Choose a preset colour beneath the custom picker in the colour dialog, or use the picker to select a custom colour.
 - **Shareable URLs:** Valid entries are stored in the URL hash, so copying the address preserves the comparison.
 - **Light and dark themes:** The site follows the system theme and remembers an explicit theme choice.
 - **Responsive layout:** The chart adapts to desktop and mobile screen sizes.
@@ -21,9 +22,12 @@ Enter expressions such as `2d6`, `3d8`, `d20`, or formulas such as `3d6-1`, `2d8
 
 1. Enter a dice expression in the input field.
 2. Add another set with the `+` button or by pressing <kbd>Enter</kbd>.
-3. Switch the chart between **Line** and **Bars** using the toolbar.
-4. Hover over or tap the chart to inspect a result.
-5. Copy the URL to share the current comparison.
+3. Use **Hide** to temporarily remove a set from the chart without deleting it; use **Show** to restore it.
+4. Drag a set by its reorder handle, or focus the handle and use the arrow keys to change its position.
+5. Click the colour circle beside an expression, then choose a preset below the custom picker or use the picker itself.
+6. Switch the chart between **Line** and **Bars** using the toolbar.
+7. Hover over or tap the chart to inspect a result.
+8. Copy the URL to share the current comparison.
 
 Examples:
 
