@@ -1,0 +1,22 @@
+{
+  "name": "Dice Probability Charts",
+  "short_name": "Dice Charts",
+  "description": "Visualise and compare exact polyhedral dice probability distributions.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#181c26",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": [
+    "education",
+    "utilities"
+  ]
+}

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://itaikta.github.io/dice-probability-charts/sitemap.xml
