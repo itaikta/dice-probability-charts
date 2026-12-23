@@ -1,0 +1,435 @@
+(function () {
+  "use strict";
+
+  // ---------- Limits ----------
+  var MAX_DICE = 500;
+  var MAX_FACES = 10000;
+  var MAX_RESULTS = 20001; // number of distinct totals we will plot
+
+  // ---------- State ----------
+  var series = []; // { slot, text, dist: {min, probs[]} | null, el }
+  var mode = "line";
+  var hoverX = null;
+
+  var rowsEl = document.getElementById("rows");
+  var canvas = document.getElementById("chart");
+  var ctx = canvas.getContext("2d");
+  var tooltip = document.getElementById("tooltip");
+  var emptyEl = document.getElementById("empty");
+  var wrap = document.getElementById("chartWrap");
+
+  // ---------- Colours ----------
+  // Golden-angle hue spacing gives well-separated colours for any count.
+  function hueFor(slot) { return (215 + slot * 137.508) % 360; }
+  function colourFor(slot, alpha) {
+    var dark = document.documentElement.dataset.theme === "dark";
+    var h = hueFor(slot);
+    // Yellows/greens look washed out at the same lightness, so darken them a little in light mode
+    var yellowish = h > 40 && h < 170;
+    var l = dark ? 62 : (yellowish ? 38 : 48);
+    var s = dark ? 80 : 75;
+    return alpha == null ? "hsl(" + h + "," + s + "%," + l + "%)"
+                         : "hsla(" + h + "," + s + "%," + l + "%," + alpha + ")";
+  }
+  function nextFreeSlot() {
+    var used = series.map(function (s) { return s.slot; });
+    var i = 0;
+    while (used.indexOf(i) !== -1) i++;
+    return i;
+  }
+
+  // ---------- Maths ----------
+  function parse(text) {
+    var m = /^\s*(\d*)\s*[dD]\s*(\d+)\s*$/.exec(text);
+    if (!m) return { error: "Use the format XdY, e.g. 2d6" };
+    var x = m[1] === "" ? 1 : parseInt(m[1], 10);
+    var y = parseInt(m[2], 10);
+    if (x < 1) return { error: "Need at least 1 die" };
+    if (y < 1) return { error: "Dice need at least 1 face" };
+    if (x > MAX_DICE) return { error: "Maximum " + MAX_DICE + " dice" };
+    if (y > MAX_FACES) return { error: "Maximum " + MAX_FACES + " faces" };
+    if (x * (y - 1) + 1 > MAX_RESULTS) return { error: "Too many possible results to chart" };
+    return { x: x, y: y };
+  }
+
+  // Exact distribution of the sum of x dice with faces 1..y.
+  // Repeated convolution with a uniform kernel, done in O(n) per die using a sliding window.
+  var cache = {};
+  function distribution(x, y) {
+    var key = x + "d" + y;
+    if (cache[key]) return cache[key];
+    var p = [1]; // distribution of sum of 0 dice (offset 0)
+    for (var k = 0; k < x; k++) {
+      var n = p.length + y - 1;
+      var q = new Float64Array(n);
+      var win = 0;
+      for (var i = 0; i < n; i++) {
+        if (i < p.length) win += p[i];
+        if (i - y >= 0) win -= p[i - y];
+        q[i] = (win < 0 ? 0 : win) / y;
+      }
+      p = q;
+    }
+    var mean = x * (y + 1) / 2;
+    var sd = Math.sqrt(x * (y * y - 1) / 12);
+    var probs = Array.prototype.slice.call(p);
+    // cumulative "at least" values for the tooltip
+    var atLeast = new Array(probs.length);
+    var acc = 0;
+    for (var j = probs.length - 1; j >= 0; j--) { acc += probs[j]; atLeast[j] = Math.min(acc, 1); }
+    var d = { x: x, y: y, min: x, max: x * y, probs: probs, atLeast: atLeast, mean: mean, sd: sd };
+    cache[key] = d;
+    return d;
+  }
+
+  function fmtPct(p) {
+    var v = p * 100;
+    if (v === 0) return "0%";
+    if (v >= 10) return v.toFixed(2) + "%";
+    if (v >= 0.01) return v.toFixed(3) + "%";
+    return v.toExponential(2) + "%";
+  }
+  function fmtNum(n) { return Math.round(n * 100) / 100 + ""; }
+
+  // ---------- Rows ----------
+  function addRow(text, focus) {
+    var s = { slot: nextFreeSlot(), text: text || "", dist: null };
+    var row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML =
+      '<span class="swatch" aria-hidden="true"></span>' +
+      '<input type="text" spellcheck="false" autocomplete="off" placeholder="e.g. 2d6" aria-label="Dice expression">' +
+      '<button type="button" class="icon-btn remove" title="Remove" aria-label="Remove">&times;</button>' +
+      '<div class="info"></div>';
+    var input = row.querySelector("input");
+    input.value = s.text;
+    input.addEventListener("input", function () { s.text = input.value; update(s); render(); saveHash(); });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); addRow(suggestNext(), true); }
+    });
+    row.querySelector(".remove").addEventListener("click", function () {
+      series.splice(series.indexOf(s), 1);
+      row.remove();
+      if (series.length === 0) addRow("", true);
+      render(); saveHash(); updateRemoveButtons();
+    });
+    s.el = row;
+    series.push(s);
+    rowsEl.appendChild(row);
+    paintRow(s);
+    update(s);
+    updateRemoveButtons();
+    if (focus) { input.focus(); input.select(); }
+    render(); saveHash();
+  }
+
+  function updateRemoveButtons() {
+    // Hide the remove button when only one empty row is left
+    series.forEach(function (s) {
+      s.el.querySelector(".remove").style.visibility = (series.length === 1 && !s.text) ? "hidden" : "visible";
+    });
+  }
+
+  function suggestNext() {
+    // Suggest one more die than the last valid entry, e.g. 2d6 -> 3d6
+    for (var i = series.length - 1; i >= 0; i--) {
+      var d = series[i].dist;
+      if (d) {
+        var guess = (d.x + 1) + "d" + d.y;
+        if (!parse(guess).error) return guess;
+      }
+    }
+    return "1d20";
+  }
+
+  function paintRow(s) { s.el.style.setProperty("--c", colourFor(s.slot)); }
+
+  function update(s) {
+    var info = s.el.querySelector(".info");
+    if (!s.text.trim()) {
+      s.dist = null; s.el.classList.remove("invalid"); info.textContent = "";
+      updateRemoveButtons();
+      return;
+    }
+    var r = parse(s.text);
+    if (r.error) {
+      s.dist = null; s.el.classList.add("invalid"); info.textContent = r.error;
+    } else {
+      s.dist = distribution(r.x, r.y);
+      s.el.classList.remove("invalid");
+      info.textContent = "Range " + s.dist.min + "–" + s.dist.max +
+                         " · mean " + fmtNum(s.dist.mean) + " · SD " + fmtNum(s.dist.sd);
+    }
+    updateRemoveButtons();
+  }
+
+  document.getElementById("add").addEventListener("click", function () { addRow(suggestNext(), true); });
+
+  // ---------- URL hash (shareable state) ----------
+  function saveHash() {
+    var parts = series.map(function (s) { return s.text.replace(/\s+/g, ""); }).filter(Boolean);
+    var h = parts.length ? "#" + parts.join(",") : " ";
+    if (history.replaceState) history.replaceState(null, "", h === " " ? location.pathname + location.search : h);
+  }
+  function loadHash() {
+    var h = decodeURIComponent(location.hash.replace(/^#/, ""));
+    return h ? h.split(",").filter(Boolean).slice(0, 30) : null;
+  }
+
+  // ---------- Chart ----------
+  var layout = null;
+
+  function niceStep(range, targetTicks) {
+    var raw = range / targetTicks;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var norm = raw / mag;
+    var step = norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10;
+    return step * mag;
+  }
+
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function render() {
+    var dpr = window.devicePixelRatio || 1;
+    var W = wrap.clientWidth, H = wrap.clientHeight;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    var active = series.filter(function (s) { return s.dist; });
+    emptyEl.style.display = active.length ? "none" : "flex";
+    if (!active.length) { layout = null; hideTooltip(); return; }
+
+    var colText = cssVar("--muted"), colGrid = cssVar("--grid"), colAxis = cssVar("--axis");
+    var font = "12px system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+    ctx.font = font;
+
+    // Data extents
+    var xMin = Infinity, xMax = -Infinity, pMax = 0;
+    active.forEach(function (s) {
+      var d = s.dist;
+      xMin = Math.min(xMin, d.min); xMax = Math.max(xMax, d.max);
+      for (var i = 0; i < d.probs.length; i++) if (d.probs[i] > pMax) pMax = d.probs[i];
+    });
+    var yTop = pMax * 100 * 1.08;
+    var yStep = niceStep(yTop, 6);
+    yTop = Math.ceil(yTop / yStep) * yStep;
+    var yDecimals = Math.max(0, -Math.floor(Math.log10(yStep) + 1e-9));
+
+    // Margins (left depends on label width)
+    var maxLabel = (yTop).toFixed(yDecimals) + "%";
+    var mL = Math.ceil(ctx.measureText(maxLabel).width) + 22;
+    var mR = 16, mT = 14, mB = 52;
+    var plotW = Math.max(10, W - mL - mR), plotH = Math.max(10, H - mT - mB);
+
+    var count = xMax - xMin + 1;
+    var slotW = plotW / count;
+    function xPos(v) { return mL + (v - xMin + 0.5) * slotW; }
+    function yPos(pct) { return mT + plotH - (pct / yTop) * plotH; }
+
+    // Y grid + labels
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (var t = 0; t <= yTop + 1e-9; t += yStep) {
+      var yy = Math.round(yPos(t)) + 0.5;
+      ctx.strokeStyle = colGrid; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(mL, yy); ctx.lineTo(mL + plotW, yy); ctx.stroke();
+      ctx.fillStyle = colText;
+      ctx.fillText(t.toFixed(yDecimals) + "%", mL - 8, yy);
+    }
+
+    // X ticks: choose a step so labels don't collide
+    var labelW = ctx.measureText(String(xMax)).width + 10;
+    var xStep = 1;
+    var candidates = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000];
+    for (var c = 0; c < candidates.length; c++) {
+      xStep = candidates[c];
+      if (slotW * xStep >= labelW) break;
+    }
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    var firstTick = Math.ceil(xMin / xStep) * xStep;
+    if (xStep === 1) firstTick = xMin;
+    for (var v = firstTick; v <= xMax; v += xStep) {
+      var xx = xPos(v);
+      ctx.strokeStyle = colAxis;
+      ctx.beginPath(); ctx.moveTo(Math.round(xx) + 0.5, mT + plotH); ctx.lineTo(Math.round(xx) + 0.5, mT + plotH + 5); ctx.stroke();
+      ctx.fillStyle = colText;
+      ctx.fillText(String(v), xx, mT + plotH + 8);
+    }
+
+    // Axis titles
+    ctx.fillStyle = colText;
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText("Result", mL + plotW / 2, H - 4);
+    ctx.save();
+    ctx.translate(12, mT + plotH / 2); ctx.rotate(-Math.PI / 2);
+    ctx.textBaseline = "top";
+    ctx.fillText("Probability (%)", 0, -10);
+    ctx.restore();
+
+    // Hover guide
+    if (hoverX != null && hoverX >= xMin && hoverX <= xMax) {
+      ctx.fillStyle = colGrid;
+      ctx.fillRect(mL + (hoverX - xMin) * slotW, mT, slotW, plotH);
+    }
+
+    // Series
+    ctx.save();
+    ctx.beginPath(); ctx.rect(mL, mT - 2, plotW, plotH + 2); ctx.clip();
+    if (mode === "bar") {
+      var groupW = slotW * 0.84;
+      var bw = groupW / active.length;
+      active.forEach(function (s, idx) {
+        var d = s.dist;
+        ctx.fillStyle = colourFor(s.slot, active.length > 1 ? 0.85 : 0.9);
+        for (var i = 0; i < d.probs.length; i++) {
+          var val = d.min + i;
+          var x0 = mL + (val - xMin) * slotW + (slotW - groupW) / 2 + idx * bw;
+          var y0 = yPos(d.probs[i] * 100);
+          var h = mT + plotH - y0;
+          if (h > 0) ctx.fillRect(x0, y0, Math.max(bw - (bw > 4 ? 1 : 0), 0.6), h);
+        }
+      });
+    } else {
+      active.forEach(function (s) {
+        var d = s.dist;
+        // filled area
+        ctx.beginPath();
+        ctx.moveTo(xPos(d.min), yPos(0));
+        for (var i = 0; i < d.probs.length; i++) ctx.lineTo(xPos(d.min + i), yPos(d.probs[i] * 100));
+        ctx.lineTo(xPos(d.max), yPos(0));
+        ctx.closePath();
+        ctx.fillStyle = colourFor(s.slot, 0.12);
+        ctx.fill();
+        // line
+        ctx.beginPath();
+        for (var j = 0; j < d.probs.length; j++) {
+          var px = xPos(d.min + j), py = yPos(d.probs[j] * 100);
+          if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = colourFor(s.slot);
+        ctx.lineWidth = 2.25; ctx.lineJoin = "round";
+        ctx.stroke();
+        // points when there is room
+        if (slotW >= 9) {
+          ctx.fillStyle = colourFor(s.slot);
+          var r = Math.min(3.5, slotW / 5);
+          for (var k = 0; k < d.probs.length; k++) {
+            ctx.beginPath(); ctx.arc(xPos(d.min + k), yPos(d.probs[k] * 100), r, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        // highlight hovered point
+        if (hoverX != null && hoverX >= d.min && hoverX <= d.max) {
+          var hp = d.probs[hoverX - d.min];
+          ctx.beginPath(); ctx.arc(xPos(hoverX), yPos(hp * 100), 5, 0, Math.PI * 2);
+          ctx.fillStyle = cssVar("--panel"); ctx.fill();
+          ctx.lineWidth = 2.5; ctx.strokeStyle = colourFor(s.slot); ctx.stroke();
+        }
+      });
+    }
+    ctx.restore();
+
+    // Axis line
+    ctx.strokeStyle = colAxis; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(mL, Math.round(mT + plotH) + 0.5); ctx.lineTo(mL + plotW, Math.round(mT + plotH) + 0.5); ctx.stroke();
+
+    layout = { mL: mL, mT: mT, plotW: plotW, plotH: plotH, xMin: xMin, xMax: xMax, slotW: slotW, active: active };
+    if (hoverX != null) showTooltip();
+  }
+
+  // ---------- Tooltip ----------
+  var lastMouse = { x: 0, y: 0 };
+  function hideTooltip() { tooltip.style.opacity = 0; }
+
+  function showTooltip() {
+    if (!layout || hoverX == null) return hideTooltip();
+    var html = '<div class="t-head">Result: ' + hoverX + '</div>';
+    var any = false;
+    layout.active.forEach(function (s) {
+      var d = s.dist;
+      if (hoverX < d.min || hoverX > d.max) return;
+      any = true;
+      var i = hoverX - d.min;
+      html += '<div class="t-row"><span class="dot" style="background:' + colourFor(s.slot) + '"></span>' +
+              d.x + 'd' + d.y +
+              '<span class="t-val">' + fmtPct(d.probs[i]) +
+              '<span class="t-sub">(≥ ' + fmtPct(d.atLeast[i]) + ')</span></span></div>';
+    });
+    if (!any) html += '<div style="color:var(--muted)">Not possible for any set shown</div>';
+    tooltip.innerHTML = html;
+    tooltip.style.opacity = 1;
+    var tw = tooltip.offsetWidth, th = tooltip.offsetHeight;
+    var left = lastMouse.x + 14, top = lastMouse.y - th - 10;
+    if (left + tw > wrap.clientWidth) left = lastMouse.x - tw - 14;
+    if (left < 0) left = 0;
+    if (top < 0) top = lastMouse.y + 16;
+    tooltip.style.left = left + "px"; tooltip.style.top = top + "px";
+  }
+
+  function onPointer(e) {
+    var rect = canvas.getBoundingClientRect();
+    var mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    lastMouse = { x: mx, y: my };
+    var newX = null;
+    if (layout && mx >= layout.mL && mx <= layout.mL + layout.plotW && my >= layout.mT - 10 && my <= layout.mT + layout.plotH + 30) {
+      newX = layout.xMin + Math.floor((mx - layout.mL) / layout.slotW);
+      if (newX > layout.xMax) newX = layout.xMax;
+    }
+    if (newX !== hoverX) { hoverX = newX; render(); }
+    if (hoverX == null) hideTooltip(); else showTooltip();
+  }
+  canvas.addEventListener("pointermove", onPointer);
+  canvas.addEventListener("pointerdown", onPointer);
+  canvas.addEventListener("pointerleave", function () { hoverX = null; hideTooltip(); render(); });
+
+  // ---------- Chart mode ----------
+  document.querySelectorAll(".seg button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      mode = b.dataset.mode;
+      document.querySelectorAll(".seg button").forEach(function (o) { o.setAttribute("aria-pressed", o === b ? "true" : "false"); });
+      try { localStorage.setItem("chartMode", mode); } catch (e) {}
+      render();
+    });
+  });
+  try {
+    var savedMode = localStorage.getItem("chartMode");
+    if (savedMode === "bar" || savedMode === "line") {
+      mode = savedMode;
+      document.querySelectorAll(".seg button").forEach(function (o) { o.setAttribute("aria-pressed", o.dataset.mode === mode ? "true" : "false"); });
+    }
+  } catch (e) {}
+
+  // ---------- Theme ----------
+  var themeBtn = document.getElementById("themeToggle");
+  var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+  function applyTheme(t) {
+    document.documentElement.dataset.theme = t;
+    themeBtn.innerHTML = t === "dark" ? "<span aria-hidden='true'>☀️</span> Light mode" : "<span aria-hidden='true'>🌙</span> Dark mode";
+    series.forEach(paintRow);
+    render();
+  }
+  themeBtn.addEventListener("click", function () {
+    var t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    try { localStorage.setItem("theme", t); } catch (e) {}
+    applyTheme(t);
+  });
+  // Follow system changes unless the user has chosen a theme explicitly
+  if (mq) {
+    var onSys = function (e) {
+      var saved = null;
+      try { saved = localStorage.getItem("theme"); } catch (err) {}
+      if (!saved) applyTheme(e.matches ? "dark" : "light");
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onSys); else if (mq.addListener) mq.addListener(onSys);
+  }
+
+  // ---------- Init ----------
+  var initial = loadHash() || ["2d6"];
+  initial.forEach(function (t) { addRow(t, false); });
+  applyTheme(document.documentElement.dataset.theme);
+
+  if (window.ResizeObserver) new ResizeObserver(function () { render(); }).observe(wrap);
+  else window.addEventListener("resize", render);
+})();
