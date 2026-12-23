@@ -1,44 +1,49 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dice Probability Charts</title>
-<meta name="description" content="Visualise and compare polyhedral dice probability distributions.">
-<script src="theme.js"></script>
-<link rel="stylesheet" href="styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dice Probability Charts</title>
+  <meta name="description" content="Visualise and compare polyhedral dice probability distributions.">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 </head>
+
 <body>
-<header>
-  <h1>Dice Probability Charts <span>XdY distributions</span></h1>
-  <button id="themeToggle" type="button" aria-label="Toggle dark mode"></button>
-</header>
+  <header>
+    <h1>Dice Probability Charts <span>XdY distributions</span></h1>
+    <button id="themeToggle" type="button" aria-label="Toggle dark mode"></button>
+  </header>
 
-<main>
-  <section class="panel" aria-label="Dice">
-    <h2>Dice</h2>
-    <div id="rows"></div>
-    <button id="add" type="button" title="Add another dice set" aria-label="Add another dice set">+</button>
-    <p class="hint">Enter dice as <code>XdY</code>: X dice, each with faces 1 to Y. For example <code>2d6</code>, <code>3d7</code>, <code>2d14</code> or <code>d20</code>.</p>
-  </section>
+  <main>
+    <section class="panel" aria-label="Dice">
+      <h2>Dice</h2>
+      <div id="rows"></div>
+      <button id="add" type="button" title="Add another dice set" aria-label="Add another dice set">+</button>
+      <p class="hint">Enter dice as <code>XdY</code>: X dice, each with faces 1 to Y. For example <code>2d6</code>,
+        <code>3d7</code>, <code>2d14</code> or <code>d20</code>.</p>
+    </section>
 
-  <section class="panel" aria-label="Chart">
-    <div class="toolbar">
-      <h2 class="chart-title">Probability of each result</h2>
-      <div class="seg" role="group" aria-label="Chart style">
-        <button type="button" data-mode="line" aria-pressed="true">Line</button>
-        <button type="button" data-mode="bar" aria-pressed="false">Bars</button>
+    <section class="panel" aria-label="Chart">
+      <div class="toolbar">
+        <h2 class="chart-title">Probability of each result</h2>
+        <div class="seg" role="group" aria-label="Chart style">
+          <button type="button" data-mode="line" aria-pressed="true">Line</button>
+          <button type="button" data-mode="bar" aria-pressed="false">Bars</button>
+        </div>
       </div>
-    </div>
-    <div id="chartWrap">
-      <canvas id="chart" aria-label="Dice probability chart" role="img"></canvas>
-      <div id="tooltip"></div>
-      <div class="empty" id="empty">Enter a valid XdY to see its chart</div>
-    </div>
-  </section>
-</main>
-<footer>Hover over the chart to see exact probabilities. The URL updates so you can share a comparison.</footer>
+      <div id="chartWrap">
+        <canvas id="chart" aria-label="Dice probability chart" role="img"></canvas>
+        <div id="tooltip"></div>
+        <div class="empty" id="empty">Enter a valid XdY to see its chart</div>
+      </div>
+    </section>
+  </main>
+  <footer>Hover over the chart to see exact probabilities. The URL updates so you can share a comparison.</footer>
 
-<script src="app.js"></script>
+  <script src="app.js"></script>
 </body>
+
 </html>
