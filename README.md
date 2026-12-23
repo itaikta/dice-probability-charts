@@ -46,37 +46,6 @@ The chart validates inputs before calculating them:
 
 Invalid expressions show a short validation message.
 
-## Run locally
-
-The project has no build step and no package dependencies.
-
-Open `index.html` directly in a browser, or serve the repository with a local static server:
-
-```bash
-python -m http.server 8000
-```
-
-Then visit `http://localhost:8000/`.
-
-## Deployment
-
-This site can be deployed to any static web host. To publish it with GitHub Pages:
-
-1. Push `index.html`, `assets/`, and `README.md` to the repository.
-2. Open **Settings > Pages**.
-3. Under **Build and deployment**, select **Deploy from a branch**.
-4. Choose the `main` branch and `/ (root)`, then save.
-
-The site will normally be available at `https://<username>.github.io/<repository>/` after GitHub Pages finishes the deployment.
-
-## Project structure
-
-- `index.html` - page structure and controls
-- `assets/css/styles.css` - layout, themes, and responsive styling
-- `assets/js/theme.js` - early theme selection to avoid a theme flash
-- `assets/js/app.js` - parsing, probability calculations, chart rendering, and interactions
-- `LICENSE` - MIT licence terms
-
 ## Browser storage
 
 Theme and chart-style preferences are saved in local storage. The dice comparison itself is encoded in the URL hash rather than stored on a server.
