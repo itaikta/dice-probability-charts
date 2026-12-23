@@ -115,6 +115,7 @@
 
     var pos = 0;
     var diceCount = 0;
+    var diceUsed = []; // [{ faces, count }] in order of first appearance, for the row icons
     function peek() { return tokens[pos]; }
     function consume(type) { if (peek().type === type) { pos++; return true; } return false; }
     function degenerate(value) {
@@ -130,7 +131,9 @@
       if (y > MAX_FACES) return { error: "Maximum " + MAX_FACES + " faces" };
       diceCount += x;
       if (diceCount > MAX_DICE) return { error: "Maximum " + MAX_DICE + " dice" };
-      var d = distribution(x, y);
+      recordDice(diceUsed, x, y);
+      // Copy so the cached distribution is never modified
+      var d = Object.assign({}, distribution(x, y));
       d.label = (x === 1 ? "" : x) + "d" + y;
       d.diceCount = x;
       return d;
@@ -276,8 +279,18 @@
     var result = parseExpression();
     if (result.error) return result;
     if (peek().type !== "eof") return { error: "Unexpected text: " + peek().type };
+    result = Object.assign({}, result);
+    result.dice = diceUsed;
     result.expression = source.replace(/\s+/g, "");
     return result;
+  }
+
+  // Counts every physical die rolled, so "3d6-d6" needs four d6s
+  function recordDice(list, count, faces) {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].faces === faces) { list[i].count += count; return; }
+    }
+    list.push({ faces: faces, count: count });
   }
 
   // Exact distribution of the sum of x dice with faces 1..y.
@@ -319,6 +332,60 @@
   }
   function fmtNum(n) { return Math.round(n * 100) / 100 + ""; }
 
+  // ---------- Dice icons ----------
+  // Outline shapes on a 32x32 grid. Standard polyhedral dice get their usual
+  // silhouettes; any other face count is drawn as a circle with its number.
+  var DIE_SHAPES = {
+    4:  { shape: '<polygon points="16,3 29.5,27.5 2.5,27.5"/>', textY: 22 },
+    6:  { shape: '<rect x="4" y="4" width="24" height="24" rx="4"/>', textY: 16 },
+    8:  { shape: '<polygon points="16,2 30,16 16,30 2,16"/>', textY: 16 },
+    10: { shape: '<polygon points="16,2 29.5,13.5 16,30 2.5,13.5"/>' +
+                 '<polyline class="die-facet" points="2.5,13.5 16,19.5 29.5,13.5"/>' +
+                 '<line class="die-facet" x1="16" y1="19.5" x2="16" y2="30"/>', textY: 12.5 },
+    12: { shape: '<polygon points="16,2.5 29.5,12.3 24.3,28.5 7.7,28.5 2.5,12.3"/>', textY: 17 },
+    20: { shape: '<polygon points="16,2 28.5,9 28.5,23 16,30 3.5,23 3.5,9"/>' +
+                 '<polygon class="die-facet" points="16,7.5 25,22.5 7,22.5"/>', textY: 17.5 },
+    100: { shape: '<polygon points="16,2 29.5,13.5 16,30 2.5,13.5"/>' +
+                  '<polyline class="die-facet" points="2.5,13.5 16,19.5 29.5,13.5"/>' +
+                  '<line class="die-facet" x1="16" y1="19.5" x2="16" y2="30"/>', textY: 12.5 }
+  };
+  var GENERIC_SHAPE = { shape: '<circle cx="16" cy="16" r="13.5"/>', textY: 16 };
+
+  function dieSvg(faces) {
+    var def = DIE_SHAPES[faces] || GENERIC_SHAPE;
+    var digits = String(faces).length;
+    var size = digits <= 2 ? 10.5 : digits === 3 ? 8 : digits === 4 ? 6.5 : 5.5;
+    // Shrink a little where the shape is narrow around the number
+    if ((faces === 10 || faces === 100) && digits >= 2) size -= 1.5;
+    if (faces === 4 && digits >= 2) size -= 1;
+    return '<svg class="die-svg" viewBox="0 0 32 32" aria-hidden="true" focusable="false">' +
+      '<g class="die-shape">' + def.shape + '</g>' +
+      '<text class="die-label" x="16" y="' + def.textY + '" font-size="' + size + '">' + faces + '</text>' +
+      '</svg>';
+  }
+
+  function renderDiceIcons(s) {
+    var box = s.el.querySelector(".dice-icons");
+    var dice = s.dist && s.dist.dice ? s.dist.dice : [];
+    var key = dice.map(function (d) { return d.count + "d" + d.faces; }).join(",");
+    if (box.dataset.key === key) return; // nothing changed, avoid rebuilding while typing
+    box.dataset.key = key;
+    box.innerHTML = dice.map(function (d) {
+      var name = d.count + " × d" + d.faces;
+      return '<span class="die" title="' + name + '">' + dieSvg(d.faces) +
+        (d.count > 1 ? '<span class="die-count">×' + d.count + '</span>' : '') +
+        '</span>';
+    }).join("");
+    box.hidden = dice.length === 0;
+    if (dice.length) {
+      box.setAttribute("aria-label", "Dice to roll: " + dice.map(function (d) {
+        return d.count + " d" + d.faces;
+      }).join(", "));
+    } else {
+      box.removeAttribute("aria-label");
+    }
+  }
+
   // ---------- Rows ----------
   function addRow(text, focus) {
     var s = { slot: nextFreeSlot(), text: text || "", color: null, visible: true, dist: null };
@@ -327,6 +394,7 @@
     row.innerHTML =
       '<button type="button" class="swatch" aria-label="Choose line colour" title="Choose line colour"></button>' +
       '<input type="text" spellcheck="false" autocomplete="off" placeholder="e.g. 2d6" aria-label="Dice expression">' +
+      '<span class="dice-icons" role="img" hidden></span>' +
       '<span class="row-actions">' +
       '<button type="button" class="icon-btn reorder" draggable="true" title="Drag to reorder; use arrow keys to move" aria-label="Reorder dice set">⠿</button>' +
       '<button type="button" class="icon-btn visibility" aria-pressed="true">Hide</button>' +
@@ -461,6 +529,7 @@
     var info = s.el.querySelector(".info");
     if (!s.text.trim()) {
       s.dist = null; s.el.classList.remove("invalid"); info.textContent = "";
+      renderDiceIcons(s);
       updateRemoveButtons();
       return;
     }
@@ -473,6 +542,7 @@
       info.textContent = "Range " + s.dist.min + "–" + s.dist.max +
                          " · mean " + fmtNum(s.dist.mean) + " · SD " + fmtNum(s.dist.sd);
     }
+    renderDiceIcons(s);
     updateRemoveButtons();
   }
 

@@ -11,6 +11,7 @@ Enter expressions such as `2d6`, `3d8`, `d20`, or formulas such as `3d6-1`, `2d8
 - **Exact XdY and formula distributions:** Combine dice and whole-number constants with `+`, `-`, `*`, and `/`. An omitted count, as in `d20`, means one die. Division uses integer division (rounding down toward negative infinity).
 - **Line and bar charts:** Switch between a line chart and a grouped bar chart.
 - **Interactive results:** Hover or tap a result to see its exact probability and the probability of rolling that result or higher.
+- **Dice icons:** Each input shows an icon for every type of die it uses, with a count badge when more than one is rolled. For example, `3d6-d8` shows a d6 marked ×3 and a single d8. Standard dice (d4, d6, d8, d10, d12, d20, d100) have their own shapes; other sizes are shown as a numbered circle.
 - **Distribution summaries:** Each input shows the minimum and maximum totals, mean, and standard deviation.
 - **Multiple comparisons:** Add, remove, hide, reorder, and compare up to 30 dice sets. Hidden sets stay in the sidebar and can be shown again.
 - **Series colours:** Choose a preset colour beneath the custom picker in the colour dialog, or use the picker to select a custom colour.

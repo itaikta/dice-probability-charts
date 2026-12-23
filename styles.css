@@ -39,7 +39,7 @@
   h1 { font-size: 1.35rem; margin: 0; letter-spacing: -.01em; }
   h1 span { color: var(--muted); font-weight: 400; font-size: .95rem; margin-left: .5rem; }
   main {
-    display: grid; grid-template-columns: 340px 1fr; gap: 1.25rem;
+    display: grid; grid-template-columns: 380px 1fr; gap: 1.25rem;
     padding: 0 1.5rem 1.5rem; max-width: 1300px; margin: 0 auto;
   }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
@@ -53,7 +53,7 @@
   /* Dice inputs */
   #rows { display: flex; flex-direction: column; gap: .6rem; }
   .row {
-    display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: .6rem; align-items: center;
+    display: grid; grid-template-columns: 18px minmax(6.5rem, 1fr) auto auto; gap: .6rem; align-items: center;
     padding: .55rem .6rem; border: 1px solid var(--border); border-radius: 10px;
     border-left: 4px solid var(--c);
   }
@@ -71,8 +71,42 @@
   }
   .row input:focus { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent); }
   .row.invalid input { border-color: var(--danger); }
-  .row .info { grid-column: 2 / 4; font-size: .8rem; color: var(--muted); min-height: 1em; }
+  .row .info { grid-column: 2 / 5; font-size: .8rem; color: var(--muted); min-height: 1em; }
   .row.invalid .info { color: var(--danger); }
+  /* Dice icons beside the input */
+  .dice-icons {
+    display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+    gap: .35rem .55rem; max-width: 78px; /* two dice per line, then wrap */
+  }
+  .dice-icons[hidden] { display: none; }
+  .row:has(.dice-icons[hidden]) { grid-template-columns: 18px minmax(0, 1fr) auto; }
+  .row:has(.dice-icons[hidden]) .info { grid-column: 2 / 4; }
+  .die { position: relative; display: inline-flex; width: 30px; height: 30px; flex: none; }
+  .die-svg { width: 100%; height: 100%; overflow: visible; }
+  .die-shape > * {
+    fill: color-mix(in srgb, var(--c) 14%, var(--panel));
+    stroke: var(--c); stroke-width: 2; stroke-linejoin: round;
+  }
+  .die-shape > .die-facet { fill: none; stroke-width: 1.2; opacity: .55; }
+  .die-label {
+    fill: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-weight: 700; text-anchor: middle; dominant-baseline: central;
+  }
+  .die-count {
+    position: absolute; right: -6px; bottom: -4px;
+    padding: 0 .28rem; border-radius: 999px; font-size: .66rem; font-weight: 700; line-height: 1.35;
+    background: var(--text); color: var(--panel); font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 1.5px var(--panel);
+  }
+  /* On narrow screens there isn't room beside the input, so give the icons their own line */
+  @media (max-width: 480px) {
+    .row, .row:has(.dice-icons[hidden]) { grid-template-columns: 18px minmax(0, 1fr) auto; }
+    .dice-icons {
+      grid-column: 2 / 4; grid-row: 2; justify-content: flex-start;
+      max-width: none; padding: .1rem 0 .15rem;
+    }
+    .row .info, .row:has(.dice-icons[hidden]) .info { grid-column: 2 / 4; }
+  }
   .row-actions { display: inline-flex; gap: .25rem; align-items: center; }
   .icon-btn {
     border: 1px solid var(--border); background: transparent; color: var(--muted);
