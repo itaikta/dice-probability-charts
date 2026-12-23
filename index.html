@@ -73,8 +73,8 @@
       <h2>Dice</h2>
       <div id="rows"></div>
       <button id="add" type="button" title="Add another dice set" aria-label="Add another dice set">+</button>
-      <p class="hint">Enter dice as <code>XdY</code>: X dice, each with faces 1 to Y. For example <code>2d6</code>,
-        <code>3d7</code>, <code>2d14</code> or <code>d20</code>.</p>
+      <p class="hint">Enter dice or formulas such as <code>2d6</code>, <code>d20+3</code>,
+        <code>3d6-1</code>, <code>2d8/2</code>, or <code>d6+d8</code>.</p>
     </section>
 
     <section class="panel" aria-label="Chart">
@@ -88,7 +88,7 @@
       <div id="chartWrap">
         <canvas id="chart" aria-label="Dice probability chart" role="img"></canvas>
         <div id="tooltip"></div>
-        <div class="empty" id="empty">Enter a valid XdY to see its chart</div>
+        <div class="empty" id="empty">Enter a valid dice formula to see its chart</div>
       </div>
     </section>
   </main>

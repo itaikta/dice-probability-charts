@@ -4,11 +4,11 @@ Dice Probability Charts is a browser-based tool for visualising and comparing th
 
 I vibe-coded this tool with various LLM's in order to help me make design decisions when writing RPGs. I hope it will be useful to you too. I am of course accepting PRs
 
-Enter expressions such as `2d6`, `3d8`, or `d20`, and the site calculates the exact probability of every possible result. Multiple dice sets can be shown together, making it easy to compare their ranges, averages, and odds.
+Enter expressions such as `2d6`, `3d8`, `d20`, or formulas such as `3d6-1`, `2d8/2`, and `d6+d8`, and the site calculates the exact probability of every possible result. Multiple dice sets can be shown together, making it easy to compare their ranges, averages, and odds.
 
 ## Features
 
-- **Exact XdY distributions:** Add an arbitrary number of dice and faces using the `XdY` format. An omitted count, as in `d20`, means one die.
+- **Exact XdY and formula distributions:** Combine dice and whole-number constants with `+`, `-`, `*`, and `/`. An omitted count, as in `d20`, means one die. Division uses integer division (rounding down toward negative infinity).
 - **Line and bar charts:** Switch between a line chart and a grouped bar chart.
 - **Interactive results:** Hover or tap a result to see its exact probability and the probability of rolling that result or higher.
 - **Distribution summaries:** Each input shows the minimum and maximum totals, mean, and standard deviation.
@@ -32,6 +32,9 @@ Examples:
 | `d20` | One 20-sided die |
 | `2d6` | The sum of two 6-sided dice |
 | `3d8` | The sum of three 8-sided dice |
+| `3d6-1` | Three 6-sided dice, minus 1 |
+| `2d8/2` | The sum of two 8-sided dice, divided and rounded down |
+| `d6+d8` | The sum of one 6-sided die and one 8-sided die |
 
 Each expression represents the sum of the dice. The site assumes that every face is equally likely and that all dice are independent.
 

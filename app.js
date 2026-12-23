@@ -40,16 +40,189 @@
 
   // ---------- Maths ----------
   function parse(text) {
-    var m = /^\s*(\d*)\s*[dD]\s*(\d+)\s*$/.exec(text);
-    if (!m) return { error: "Use the format XdY, e.g. 2d6" };
-    var x = m[1] === "" ? 1 : parseInt(m[1], 10);
-    var y = parseInt(m[2], 10);
-    if (x < 1) return { error: "Need at least 1 die" };
-    if (y < 1) return { error: "Dice need at least 1 face" };
-    if (x > MAX_DICE) return { error: "Maximum " + MAX_DICE + " dice" };
-    if (y > MAX_FACES) return { error: "Maximum " + MAX_FACES + " faces" };
-    if (x * (y - 1) + 1 > MAX_RESULTS) return { error: "Too many possible results to chart" };
-    return { x: x, y: y };
+    var source = String(text == null ? "" : text);
+    var tokens = [];
+    var i = 0;
+    while (i < source.length) {
+      var ch = source.charAt(i);
+      if (/\s/.test(ch)) { i++; continue; }
+      if (/\d/.test(ch)) {
+        var start = i;
+        while (i < source.length && /\d/.test(source.charAt(i))) i++;
+        tokens.push({ type: "number", value: parseInt(source.slice(start, i), 10) });
+        continue;
+      }
+      if (ch === "d" || ch === "D") { tokens.push({ type: "d" }); i++; continue; }
+      if ("+-*/()".indexOf(ch) !== -1) { tokens.push({ type: ch }); i++; continue; }
+      return { error: "Unexpected character: " + ch };
+    }
+    tokens.push({ type: "eof" });
+
+    var pos = 0;
+    var diceCount = 0;
+    function peek() { return tokens[pos]; }
+    function consume(type) { if (peek().type === type) { pos++; return true; } return false; }
+    function degenerate(value) {
+      var probs = [1];
+      var mean = value;
+      var sd = 0;
+      return { min: value, max: value, probs: probs, atLeast: [1], mean: mean, sd: sd, label: String(value), diceCount: 0 };
+    }
+    function diceDistribution(x, y) {
+      if (x < 1) return { error: "Need at least 1 die" };
+      if (y < 1) return { error: "Dice need at least 1 face" };
+      if (x > MAX_DICE) return { error: "Maximum " + MAX_DICE + " dice" };
+      if (y > MAX_FACES) return { error: "Maximum " + MAX_FACES + " faces" };
+      diceCount += x;
+      if (diceCount > MAX_DICE) return { error: "Maximum " + MAX_DICE + " dice" };
+      var d = distribution(x, y);
+      d.label = (x === 1 ? "" : x) + "d" + y;
+      d.diceCount = x;
+      return d;
+    }
+    function add(a, b) {
+      var min = a.min + b.min, max = a.max + b.max;
+      var probs = new Array(max - min + 1);
+      for (var k = 0; k < probs.length; k++) probs[k] = 0;
+      for (var ai = 0; ai < a.probs.length; ai++) {
+        for (var bi = 0; bi < b.probs.length; bi++) {
+          probs[(a.min + ai) + (b.min + bi) - min] += a.probs[ai] * b.probs[bi];
+        }
+      }
+      return fromProbs(min, probs, a.label + "+" + b.label);
+    }
+    function subtract(a, b) {
+      var min = a.min - b.max, max = a.max - b.min;
+      var probs = new Array(max - min + 1);
+      for (var k = 0; k < probs.length; k++) probs[k] = 0;
+      for (var ai = 0; ai < a.probs.length; ai++) {
+        for (var bi = 0; bi < b.probs.length; bi++) {
+          probs[(a.min + ai) - (b.min + bi) - min] += a.probs[ai] * b.probs[bi];
+        }
+      }
+      return fromProbs(min, probs, a.label + "-" + b.label);
+    }
+    function multiply(a, b) {
+      var hasProbs = a.probs.length > 1 && b.probs.length > 1;
+      var min = Infinity, max = -Infinity;
+      var pairs = {};
+      for (var ai = 0; ai < a.probs.length; ai++) {
+        for (var bi = 0; bi < b.probs.length; bi++) {
+          var value = (a.min + ai) * (b.min + bi);
+          min = Math.min(min, value); max = Math.max(max, value);
+          pairs[value] = (pairs[value] || 0) + a.probs[ai] * b.probs[bi];
+        }
+      }
+      var probs = new Array(max - min + 1);
+      for (var k = 0; k < probs.length; k++) probs[k] = pairs[min + k] || 0;
+      return fromProbs(min, probs, a.label + "*" + b.label);
+    }
+    function divideByConstant(a, divisor) {
+      var min = Math.floor(a.min / divisor), max = Math.floor(a.max / divisor);
+      var probs = new Array(max - min + 1);
+      for (var k = 0; k < probs.length; k++) probs[k] = 0;
+      for (var i = 0; i < a.probs.length; i++) {
+        var value = Math.floor((a.min + i) / divisor);
+        probs[value - min] += a.probs[i];
+      }
+      return fromProbs(min, probs, a.label + "/" + divisor);
+    }
+    function fromProbs(min, probs, label) {
+      if (probs.length > MAX_RESULTS) return { error: "Too many possible results to chart" };
+      var atLeast = new Array(probs.length);
+      var acc = 0;
+      for (var j = probs.length - 1; j >= 0; j--) { acc += probs[j]; atLeast[j] = Math.min(acc, 1); }
+      var mean = 0;
+      for (var i = 0; i < probs.length; i++) mean += (min + i) * probs[i];
+      var variance = 0;
+      for (var k = 0; k < probs.length; k++) {
+        var delta = min + k - mean;
+        variance += delta * delta * probs[k];
+      }
+      return { min: min, max: min + probs.length - 1, probs: probs, atLeast: atLeast,
+               mean: mean, sd: Math.sqrt(variance), label: label, diceCount: 0 };
+    }
+    function asConstant(d) {
+      if (d.probs.length !== 1) return null;
+      return d.min;
+    }
+
+    function parsePrimary() {
+      var token = peek();
+      if (token.type === "number") {
+        pos++;
+        if (peek().type === "d") {
+          pos++;
+          if (peek().type !== "number") return { error: "A die needs a face count, e.g. d6" };
+          var y = peek().value; pos++;
+          var rd = diceDistribution(token.value, y);
+          return rd && rd.error ? rd : rd;
+        }
+        return degenerate(token.value);
+      }
+      if (token.type === "d") {
+        pos++;
+        if (peek().type !== "number") return { error: "Use XdY notation, e.g. 2d6 or d20" };
+        var faces = peek().value; pos++;
+        var dd = diceDistribution(1, faces);
+        return dd && dd.error ? dd : dd;
+      }
+      if (token.type === "(") {
+        pos++;
+        var inner = parseExpression();
+        if (inner.error) return inner;
+        if (!consume(")")) return { error: "Missing closing parenthesis" };
+        inner.label = "(" + inner.label + ")";
+        return inner;
+      }
+      return { error: "Expected a number or dice expression" };
+    }
+    function parseUnary() {
+      if (consume("+")) return parseUnary();
+      if (consume("-")) {
+        var u = parseUnary();
+        if (u.error) return u;
+        return multiply(u, degenerate(-1));
+      }
+      return parsePrimary();
+    }
+    function parseTerm() {
+      var left = parseUnary();
+      if (left.error) return left;
+      while (peek().type === "*" || peek().type === "/") {
+        var op = peek().type; pos++;
+        var right = parseUnary();
+        if (right.error) return right;
+        if (op === "*") left = multiply(left, right);
+        else {
+          var divisor = asConstant(right);
+          if (divisor == null) return { error: "Can only divide by a whole number" };
+          if (divisor === 0) return { error: "Cannot divide by zero" };
+          if (divisor < 0) return { error: "Divisor must be positive" };
+          left = divideByConstant(left, divisor);
+        }
+        if (left.error) return left;
+      }
+      return left;
+    }
+    function parseExpression() {
+      var left = parseTerm();
+      if (left.error) return left;
+      while (peek().type === "+" || peek().type === "-") {
+        var op = peek().type; pos++;
+        var right = parseTerm();
+        if (right.error) return right;
+        left = op === "+" ? add(left, right) : subtract(left, right);
+        if (left.error) return left;
+      }
+      return left;
+    }
+
+    var result = parseExpression();
+    if (result.error) return result;
+    if (peek().type !== "eof") return { error: "Unexpected text: " + peek().type };
+    result.expression = source.replace(/\s+/g, "");
+    return result;
   }
 
   // Exact distribution of the sum of x dice with faces 1..y.
@@ -131,12 +304,17 @@
   }
 
   function suggestNext() {
-    // Suggest one more die than the last valid entry, e.g. 2d6 -> 3d6
+    // Suggest one more die than the last simple entry, e.g. 2d6 -> 3d6
     for (var i = series.length - 1; i >= 0; i--) {
       var d = series[i].dist;
       if (d) {
-        var guess = (d.x + 1) + "d" + d.y;
-        if (!parse(guess).error) return guess;
+        var text = series[i].text.replace(/\s+/g, "");
+        var simple = /^(\d*)d(\d+)$/i.exec(text);
+        if (simple) {
+          var count = simple[1] === "" ? 1 : parseInt(simple[1], 10);
+          var guess = (count + 1) + "d" + simple[2];
+          if (!parse(guess).error) return guess;
+        }
       }
     }
     return "1d20";
@@ -155,7 +333,7 @@
     if (r.error) {
       s.dist = null; s.el.classList.add("invalid"); info.textContent = r.error;
     } else {
-      s.dist = distribution(r.x, r.y);
+      s.dist = r;
       s.el.classList.remove("invalid");
       info.textContent = "Range " + s.dist.min + "–" + s.dist.max +
                          " · mean " + fmtNum(s.dist.mean) + " · SD " + fmtNum(s.dist.sd);
@@ -352,7 +530,7 @@
       any = true;
       var i = hoverX - d.min;
       html += '<div class="t-row"><span class="dot" style="background:' + colourFor(s.slot) + '"></span>' +
-              d.x + 'd' + d.y +
+              d.label +
               '<span class="t-val">' + fmtPct(d.probs[i]) +
               '<span class="t-sub">(≥ ' + fmtPct(d.atLeast[i]) + ')</span></span></div>';
     });
